@@ -1,680 +1,161 @@
-# 🤖 智能客服系统
+# AI Customer Service · 智能客服
 
-基于 LangChain 和 FastAPI 的现代化智能客服系统，支持自然语言对话、知识库管理和多轮对话记忆。
+**一个可以切换人工接管的客服工作台。** 用 React 管理会话、机器人、知识库和回复策略，用 FastAPI 把同一套能力接到聊天页或网站小窗。
 
-## ✨ 功能特性
+[本地启动](#本地启动) · [试一次人工接管](#试一次人工接管) · [查知识库](#查知识库) · [接入已有网站](#接入已有网站) · [接口索引](#接口索引)
 
-### 🎯 核心功能
-- **智能对话**: 基于 LangChain 和多种大模型的自然语言处理
-- **多模型支持**: 支持 OpenAI、Google Gemini、DeepSeek、智谱AI、百川智能、通义千问、月之暗面、零一万物等多种大模型
-- **模型管理**: 可视化模型切换、配置管理和连接测试
-- **知识库管理**: 支持向量搜索和关键词搜索的混合检索
-- **对话记忆**: 多轮对话上下文管理和会话持久化
-- **会话管理**: 支持多会话切换和历史记录管理
-- **策略配置**: 自动发货、风控提醒、意图路由、人工接管
-- **多机器人隔离**: 每个机器人（租户）独立模型配置与知识库
-- **账号接入**: 支持为机器人绑定闲鱼账号 Cookie
+## 客服接手之后，AI 还会继续答吗？
 
-### 🛠️ 技术特性
-- **前后端分离**: React + TypeScript 前端，FastAPI 后端
-- **现代化UI**: 基于 Ant Design 的响应式界面
-- **向量数据库**: ChromaDB 支持的语义搜索
-- **异步处理**: 全异步架构，高性能并发处理
-- **类型安全**: TypeScript 和 Pydantic 提供完整类型支持
+顾客问「这款耳机能连接两台设备吗」，随后要求人工处理。客服接手后，顾客又补发了一条消息。这时系统需要保留上下文，同时避免机器人和客服各给一个答复。
 
-## 🏗️ 系统架构
+[聊天服务](backend/services/chat_service.py)会先保存用户消息，再检查当前会话的接管状态。开启人工接管策略且会话已被接管时，它会返回等待提示。其他消息继续经过风控、意图判断、上下文组装和模型调用。
 
-```
-智能客服系统/
-├── frontend/                 # React 前端应用
-│   ├── src/
-│   │   ├── components/       # 可复用组件
-│   │   ├── pages/           # 页面组件
-│   │   ├── services/        # API 服务
-│   │   ├── types/           # TypeScript 类型定义
-│   │   └── ...
-│   ├── public/              # 静态资源
-│   └── package.json         # 前端依赖配置
-├── backend/                 # FastAPI 后端应用
-│   ├── services/            # 业务逻辑服务
-│   │   ├── chat_service.py  # 聊天服务
-│   │   ├── memory_service.py # 记忆管理服务
-│   │   └── knowledge_service.py # 知识库服务
-│   ├── models/              # 数据模型
-│   ├── routes.py            # API 路由
-│   ├── config.py            # 配置管理
-│   ├── main.py              # 应用入口
-│   └── requirements.txt     # 后端依赖
-├── data/                    # 数据存储目录
-├── logs/                    # 日志文件
-└── start.bat               # 一键启动脚本
-```
+| 想做的事 | 前端入口 | 关键代码 |
+| --- | --- | --- |
+| 查看历史、切换接管状态 | `/chat` | [会话管理](backend/services/memory_service.py) |
+| 给不同机器人配置模型和数据 | `/robots`、`/models` | [租户配置](backend/services/tenant_service.py) · [模型适配](backend/models/model_adapter.py) |
+| 编辑条目，对比关键词、向量和混合检索 | `/knowledge` | [知识库服务](backend/services/knowledge_service.py) |
+| 调整询价、风险拦截和接管策略 | `/policies` | [策略服务](backend/services/policy_service.py) |
+| 让访客从网页发起对话 | `/support`、`/widget` | [访客页](frontend/src/pages/PublicChatPage.tsx) · [小窗脚本](backend/static/widget.js) |
 
-## 🧭 产品导航
+> 建议先在本机用虚构数据体验。接入外部模型时，会话内容可能发给配置的服务。公开部署前请单独核查管理接口的访问控制、租户隔离、日志脱敏和凭证保管。下文不需要绑定真实店铺或提交订单。
 
-系统采用「机器人为主体」的后台结构，功能入口清晰分区：
+## 本地启动
 
-- **概览**: 入口指引与核心操作
-- **机器人管理**: 创建机器人、绑定 Key、闲鱼账号配置
-- **测试聊天**: 绑定机器人后进行对话验证
-- **知识库**: 检索/列表/新增/批量导入
-- **策略配置**: 自动发货/意图路由/风控/人工接管
-- **模型管理**: 模型切换/测试
-- **聊天设置**: 提示词/记忆窗口/历史长度
-- **运维工具**: 健康检查/订单回调测试
+准备 Git、Python 3.11、uv、Node.js 和 npm。以下命令使用 Bash。只测试后端时可以跳过前端。
 
-## 🚀 快速开始
-
-### 环境要求
-
-- **Python**: 3.8+
-- **Node.js**: 16+
-- **npm**: 8+
-- **Docker**: 20.10+ (可选，用于容器化部署)
-- **Docker Compose**: 1.29+ (可选)
-
-## ✅ 测试
-
-后端接口提供完整的 pytest 覆盖（含 mock 服务）。
+### 1. 启动后端
 
 ```bash
-cd backend
-pytest
+git clone https://github.com/EmberRavager/AICustomerService.git
+cd AICustomerService/backend
+uv sync --python 3.11 --frozen --extra dev --no-install-project
 ```
 
-## 🧩 多租户接入
+在 `backend/.env` 中填写本机测试配置。默认提供商是 `qwen`，把占位值替换成自己可用的配置。密钥只放在后端。
 
-系统支持多租户隔离，不同租户可配置不同的模型 Key、模型参数与知识库内容。
-租户数据将存储在 `data/tenants/<tenant_id>/` 目录下。
-
-### 管理员登录
-
-```bash
-POST /api/admin/login
-{
-  "username": "admin",
-  "password": "admin123"
-}
-```
-
-成功后使用 `Authorization: Bearer <token>` 调用租户管理接口。
-
-### 创建租户
-
-```bash
-POST /api/tenants
-{
-  "name": "shop_a",
-  "model_provider": "openrouter",
-  "model_config": {
-    "api_key": "your_openrouter_api_key",
-    "api_base": "https://openrouter.ai/api/v1",
-    "model": "openai/gpt-4o-mini"
-  }
-}
-```
-
-返回值会包含 `tenant_id` 与 `api_key`。
-
-> 租户管理接口需要先使用管理员登录获取 `Bearer` Token。
-
-### 使用租户 Key 调用接口
-
-所有对外调用请携带头部：
-
-```
-X-Tenant-Key: <your_tenant_key>
-```
-
-系统会自动隔离该租户的会话、知识库与策略配置。
-
-### 机器人（租户）聊天测试
-
-进入「测试聊天」页面后，请先绑定 `X-Tenant-Key`，再开始对话。
-
-### 闲鱼账号绑定
-
-可在「机器人管理」中为指定机器人绑定闲鱼账号 Cookie，用于商品信息拉取与后续消息接入。
-
-管理员接口示例：
-
-```bash
-GET /api/tenants/{tenant_id}/xianyu
-
-PUT /api/tenants/{tenant_id}/xianyu
-{
-  "cookies": "your_xianyu_cookies",
-  "seller_name": "your_name",
-  "enabled": true
-}
-```
-
-### 🔒 Git 配置和安全说明
-
-#### 敏感文件保护
-
-项目已配置 `.gitignore` 文件，确保以下敏感文件不会被提交到版本控制：
-
-- **环境配置文件**: `.env`, `backend/.env` 等
-- **数据库文件**: `backend/data/chroma_db/`, `backend/data/memory/`
-- **日志文件**: `backend/logs/`, `*.log`
-- **上传文件**: `backend/uploads/`
-- **Python 缓存**: `__pycache__/`, `*.pyc`
-- **Node.js 依赖**: `node_modules/`
-- **构建文件**: `frontend/build/`, `frontend/dist/`
-
-#### 首次设置建议
-
-1. **检查 git 状态**：
-   ```bash
-   git status
-   ```
-
-2. **如果发现敏感文件已被跟踪，移除它们**：
-   ```bash
-   git rm --cached .env
-   git rm --cached -r backend/data/chroma_db/
-   git rm --cached -r backend/logs/
-   ```
-
-3. **提交 .gitignore 更改**：
-   ```bash
-   git add .gitignore
-   git commit -m "Add .gitignore to protect sensitive files"
-   ```
-
-#### ⚠️ 重要提醒
-
-- **永远不要提交包含真实 API 密钥的 `.env` 文件**
-- **使用 `.env.example` 作为配置模板**
-- **定期检查 `git status` 确保敏感文件未被跟踪**
-- **团队成员应各自配置自己的 `.env` 文件**
-
-### Docker 部署（推荐）
-
-#### 使用部署脚本（推荐）
-
-**Linux/macOS:**
-```bash
-# 给脚本执行权限
-chmod +x deploy.sh
-
-# 完整部署
-./deploy.sh
-
-# 或使用特定命令
-./deploy.sh build   # 仅构建镜像
-./deploy.sh start   # 启动服务
-./deploy.sh stop    # 停止服务
-./deploy.sh logs    # 查看日志
-```
-
-**Windows:**
-```cmd
-REM 完整部署
-deploy.bat
-
-REM 或使用特定命令
-deploy.bat build   # 仅构建镜像
-deploy.bat start   # 启动服务
-deploy.bat stop    # 停止服务
-deploy.bat logs    # 查看日志
-```
-
-#### 手动 Docker 部署
-
-1. **确保已安装 Docker 和 Docker Compose**
-2. **复制环境变量文件：**
-   ```bash
-   cp backend/.env.example .env
-   ```
-3. **编辑 `.env` 文件，配置必要的环境变量（如 OPENAI_API_KEY）**
-4. **构建并启动服务：**
-   ```bash
-   docker-compose up -d --build
-   ```
-5. **访问应用：**
-   - 前端界面: http://localhost
-   - 后端API: http://localhost:8000
-   - API文档: http://localhost:8000/docs
-
-#### 部署测试
-
-为了验证部署是否成功，可以运行测试脚本：
-
-**Linux/macOS:**
-```bash
-# 给脚本执行权限
-chmod +x test-deployment.sh
-
-# 运行测试（测试完成后自动清理）
-./test-deployment.sh
-
-# 运行测试并保持服务运行
-./test-deployment.sh --keep-running
-```
-
-**Windows:**
-```cmd
-REM 运行测试（测试完成后自动清理）
-test-deployment.bat
-
-REM 运行测试并保持服务运行
-test-deployment.bat --keep-running
-```
-
-测试脚本会自动验证：
-- ✅ 依赖项检查（Docker、Docker Compose、curl）
-- ✅ 项目文件完整性
-- ✅ 环境配置
-- ✅ 镜像构建
-- ✅ 服务启动
-- ✅ API 功能测试
-- ✅ 数据持久化
-- ✅ 日志功能
-- ✅ 基础性能测试
-
-### 传统部署
-
-#### 一键启动（推荐）
-
-1. **克隆项目**
-   ```bash
-   git clone <repository-url>
-   cd 智能客服系统
-   ```
-
-2. **配置环境变量**
-   ```bash
-   cd backend
-   copy .env.example .env
-   # 编辑 .env 文件，填入您的 OpenAI API Key
-   ```
-
-3. **一键启动**
-   ```bash
-   # Windows
-   start.bat
-   
-   # 或者双击 start.bat 文件
-   ```
-
-启动脚本会自动：
-- 创建 Python 虚拟环境
-- 安装所有依赖
-- 启动后端和前端服务
-
-#### 手动启动
-
-**后端启动**
-
-1. **创建虚拟环境**
-   ```bash
-   cd backend
-   python -m venv venv
-   
-   # Windows
-   venv\Scripts\activate
-   
-   # Linux/Mac
-   source venv/bin/activate
-   ```
-
-2. **安装依赖**
-   ```bash
-   pip install -r requirements.txt
-   ```
-
-3. **配置环境变量**
-   ```bash
-   copy .env.example .env
-   # 编辑 .env 文件
-   ```
-
-4. **启动后端服务**
-   ```bash
-   python main.py
-   ```
-
-**前端启动**
-
-1. **安装依赖**
-   ```bash
-   cd frontend
-   npm install
-   ```
-
-2. **启动前端服务**
-   ```bash
-   npm start
-   ```
-
-### 访问应用
-
-- **前端应用**: http://localhost:3000
-- **后端API**: http://localhost:8000
-- **API文档**: http://localhost:8000/docs
-- **健康检查**: http://localhost:8000/api/health
-
-## ⚙️ 配置说明
-
-### 环境变量配置
-
-主要配置项（在 `backend/.env` 文件中）：
-
-```env
-# OpenAI API 配置
-OPENAI_API_KEY=your_openai_api_key_here
-OPENAI_MODEL=gpt-3.5-turbo
-OPENAI_TEMPERATURE=0.7
-
-# 应用配置
-DEBUG=true
-HOST=0.0.0.0
+```dotenv
+HOST=127.0.0.1
 PORT=8000
-
-# 数据库配置
-DATABASE_URL=sqlite:///./data/chatbot.db
-CHROMA_PERSIST_DIRECTORY=./data/chroma_db
-
-# 闲鱼商品接口（可选）
-XIAN_YU_API_BASE=https://h5api.m.goofish.com
-XIAN_YU_APP_KEY=34839810
-XIAN_YU_COOKIES=your_xianyu_cookie_string
-
-# 自动发货（虚拟交易）
-AUTO_SHIP_ENABLED=True
-AUTO_SHIP_REPLY=已为您安排自动发货，请稍等 1-3 分钟完成交付。如有问题随时联系。
-
-# 管理员认证（多租户管理）
-ADMIN_USERNAME=admin
-ADMIN_PASSWORD=admin123
-JWT_SECRET=change-me
-JWT_EXPIRE_MINUTES=720
-
-# OpenRouter（可选）
-OPENROUTER_API_KEY=your_openrouter_api_key
-OPENROUTER_API_BASE=https://openrouter.ai/api/v1
-OPENROUTER_MODEL=openai/gpt-4o-mini
-OPENROUTER_REFERER=
-OPENROUTER_TITLE=
-OPENROUTER_HEADERS={"X-My-Header":"value"}
-
-# 自定义OpenAI兼容接口（可选）
-CUSTOM_API_KEY=your_custom_api_key
-CUSTOM_API_BASE=https://your-openai-compatible-base
-CUSTOM_MODEL=your-model-name
-CUSTOM_HEADERS={"X-My-Header":"value"}
+DEBUG=true
+MODEL_PROVIDER=qwen
+QWEN_MODEL=qwen-turbo
+QWEN_API_KEY=替换为自己的模型密钥
+ADMIN_USERNAME=local_admin
+ADMIN_PASSWORD=替换为独立的管理密码
+JWT_SECRET=替换为随机生成的长密钥
+AUTO_SHIP_ENABLED=false
 ```
 
-完整配置说明请参考 `backend/.env.example` 文件。
+```bash
+uv run --no-sync python main.py
+```
 
-## 📚 API 文档
+另开一个终端检查 `curl -fsS http://127.0.0.1:8000/api/health`。正常响应包含 `success: true` 和 `data.status: "healthy"`。这一步只检查服务初始化，实际模型调用还要用聊天接口确认。调试模式下可打开 [API 文档](http://127.0.0.1:8000/docs)。
 
-### 主要 API 端点
+<details>
+<summary>换模型、使用 Docker 或在 Windows 上启动</summary>
 
-#### 管理员
-- `POST /api/admin/login` - 管理员登录
-- `GET /api/admin/me` - 获取管理员信息
+- 切换提供商时同步调整 `MODEL_PROVIDER` 和对应的模型、密钥、接口地址。例如 `openai` 使用 `OPENAI_MODEL`、`OPENAI_API_KEY` 和 `OPENAI_API_BASE`。完整映射见 [config.py](backend/config.py) 和 [模型适配器](backend/models/model_adapter.py)。
+- Docker 路线见 [部署指南](DOCKER_GUIDE.md) 和 [Compose 文件](docker-compose.yml)。当前映射为前端 80、后端 8000、Redis 6379。启动前限制监听范围，核对后端实际收到的环境变量。Compose 中的 `JWT_SECRET_KEY` 与后端读取的 `JWT_SECRET` 名称不同，需向容器显式传入 `JWT_SECRET`。所选模型及其凭证也需传入容器。
+- Windows 依赖安装可参考 [Windows 环境说明](backend/WINDOWS_SETUP.md)。构建向量检索依赖遇到问题时，先核对 Python 版本、平台和编译工具。
 
-#### 多租户
-- `POST /api/tenants` - 创建租户
-- `GET /api/tenants` - 获取租户列表
-- `GET /api/tenants/{tenant_id}` - 获取租户配置
-- `PUT /api/tenants/{tenant_id}` - 更新租户配置
-- `POST /api/tenants/reset-key` - 重置租户Key
+</details>
 
-> 管理员可在更新租户配置时设置自定义 `api_key`
+### 2. 启动前端
 
-#### 聊天相关
-- `POST /api/chat/` - 发送聊天消息
-- `POST /api/chat/stream` - 流式聊天
-- `GET /api/chat/history` - 获取聊天历史
-- `DELETE /api/chat/history/{session_id}` - 清除聊天历史
-- `GET /api/chat/sessions` - 获取会话列表
-- `POST /api/chat/sessions` - 创建新会话
+新终端进入仓库根目录，运行下面三行。
 
-#### 知识库相关
-- `GET /api/knowledge/` - 搜索知识库
-- `POST /api/knowledge/` - 添加知识
-- `PUT /api/knowledge/{id}` - 更新知识
-- `DELETE /api/knowledge/{id}` - 删除知识
-- `GET /api/knowledge/items/{item_id}` - 获取商品信息
+```bash
+cd frontend
+npm ci
+HOST=127.0.0.1 REACT_APP_API_URL=http://127.0.0.1:8000 npm start
+```
 
-#### 系统相关
-- `GET /api/health` - 健康检查
-- `GET /api/policy` - 获取策略配置
-- `PUT /api/policy` - 更新策略配置
-- `POST /api/orders/callback` - 订单回调自动发货
+打开 [工作台](http://127.0.0.1:3000/)。需要更换端口时，前端 API 地址与后端允许的来源要一起调整。查看[前端路由](frontend/src/App.tsx)和[请求配置](frontend/src/services/chatService.ts)。
 
-> 多租户调用请在请求头携带 `X-Tenant-Key`
+## 试一次人工接管
 
-详细的 API 文档可在启动后访问 http://localhost:8000/docs 查看。
+确认策略页启用了「人工接管」。下面的命令创建一个测试会话，开启接管，再往同一会话发送消息。需要 curl 和 Python 3。
 
-## 🎨 前端功能
+```bash
+API=http://127.0.0.1:8000/api
+SESSION_ID=$(curl -fsS -X POST "$API/chat/sessions" |
+  python3 -c 'import json, sys; print(json.load(sys.stdin)["data"]["id"])')
 
-### 主要组件
+curl -fsS -X POST "$API/chat/sessions/$SESSION_ID/manual?enabled=true"
+curl -fsS "$API/chat/" -H 'Content-Type: application/json' \
+  -d "{\"session_id\":\"$SESSION_ID\",\"message\":\"请让客服帮我确认耳机型号。\"}"
+```
 
-- **ChatPage**: 主聊天界面
-- **ChatMessage**: 消息显示组件
-- **ChatHistory**: 会话历史管理
-- **Header/Footer**: 页面布局组件
+看响应里的 `data.message`。正常情况下会提示当前会话已转人工。再查会话状态，并关闭测试会话的接管开关。
 
-### 功能特性
+```bash
+curl -fsS "$API/chat/sessions/$SESSION_ID/meta"
+curl -fsS -X POST "$API/chat/sessions/$SESSION_ID/manual?enabled=false"
+```
 
-- 📱 响应式设计，支持移动端
-- 🌙 暗色主题支持
-- 💬 实时消息显示
-- 📋 消息复制功能
-- 🔄 会话切换和管理
-- 📊 消息状态指示
+关闭后，重新发送同一条测试消息，检查模型能否正常回复。这一步可能产生模型调用费用。是否已有真人坐席收到消息，还要由实际接入的客服流程确认。
 
-## 🌐 对外接入
+## 查知识库
 
-### 独立聊天页
+先在 [知识库](http://127.0.0.1:3000/knowledge) 添加一条测试说明，例如「蓝鲸耳机支持同时配对两台设备」。用同一个机器人执行查询。
 
-访问 `http://localhost:3000/support` 即可打开对外聊天页面。
+```bash
+curl -fsS -G http://127.0.0.1:8000/api/knowledge/ \
+  --data-urlencode 'query=蓝鲸耳机' \
+  --data-urlencode 'search_type=keyword' \
+  --data-urlencode 'limit=3'
+```
 
-### 右下角小窗嵌入
+再试 `vector` 或 `hybrid`，比较返回的条目和顺序。检索接口命中条目后，还需分别检查聊天请求携带的上下文和模型最终采用的信息。
 
-在外部网站中插入以下脚本即可显示右下角客服小窗：
+## 接入已有网站
+
+- **独立聊天页**　先打开 [访客页](http://127.0.0.1:3000/support)，验证发送和历史记录。
+- **右下角小窗**　在本地测试页引入以下脚本，后台从 `backend/` 目录启动时会挂载 `/static`。
 
 ```html
-<script
-  src="http://localhost:8000/static/widget.js"
-  data-tenant-key="your_tenant_key"
-  data-title="在线客服"
-  data-url="http://localhost:3000/widget"
-></script>
+<script src="http://127.0.0.1:8000/static/widget.js"
+        data-url="http://127.0.0.1:3000/widget"
+        data-title="在线客服"></script>
 ```
 
-> `data-tenant-key` 用于租户隔离，不同租户显示不同模型与知识库内容。
+**多机器人接入**　从 `/robots` 创建测试机器人。服务端请求可通过 `X-Tenant-Key` 传入对应的租户 Key，查询知识和发送消息时使用同一租户。上面的本地示例使用默认上下文。浏览器端代码和 URL 对访客可见，勿将长期凭证、管理令牌或店铺 Cookie 写入嵌入代码。
 
-## 🔧 开发指南
+<details>
+<summary>管理员、店铺与订单配置</summary>
 
-### 项目结构说明
+管理登录使用 `POST /api/admin/login`，`GET /api/admin/me` 可核对 Bearer 令牌。机器人配置由 `/api/tenants` 管理。闲鱼账号绑定为可选功能，在授权的测试环境中配置。不要把真实 Cookie 写进示例、截图或 Issue。
 
-#### 后端结构
+订单回调由 `POST /api/orders/callback` 处理。自动发货相关策略可能触发回复文本，请先用测试数据检查已有策略。`AUTO_SHIP_ENABLED` 影响初始默认值，已有策略文件需要单独检查。回调响应不能代替实际履约凭据。
 
-```
-backend/
-├── services/           # 业务逻辑层
-│   ├── chat_service.py    # 聊天核心逻辑
-│   ├── memory_service.py  # 记忆管理
-│   └── knowledge_service.py # 知识库管理
-├── models/            # 数据模型
-│   └── chat_models.py    # Pydantic 模型
-├── routes.py          # API 路由定义
-├── config.py          # 配置管理
-└── main.py           # 应用入口
-```
+</details>
 
-#### 前端结构
+## 接口索引
 
-```
-frontend/src/
-├── components/        # 可复用组件
-├── pages/            # 页面组件
-├── services/         # API 服务层
-├── types/           # TypeScript 类型
-└── styles/          # 样式文件
-```
+| 用途 | 路径 |
+| --- | --- |
+| 服务检查 | `GET /api/health` |
+| 普通对话与 SSE | `POST /api/chat/`、`POST /api/chat/stream` |
+| 会话与历史 | `GET /api/chat/sessions`、`GET /api/chat/history` |
+| 接管开关 | `POST /api/chat/sessions/{session_id}/manual?enabled=true` |
+| 条目检索、添加与批量导入 | `GET /api/knowledge/`、`POST /api/knowledge/`、`POST /api/knowledge/batch` |
+| 策略读取与更新 | `GET /api/policy`、`PUT /api/policy` |
 
-### 代码规范
+完整参数见 [路由](backend/routes.py)、[请求模型](backend/models/chat_models.py)和[模型管理接口](backend/api/model_api.py)。
 
-- **后端**: 遵循 PEP 8 Python 代码规范
-- **前端**: 使用 ESLint 和 Prettier 格式化
-- **注释**: 所有函数和类都有详细的文档字符串
-- **类型**: 使用 TypeScript 和 Pydantic 确保类型安全
+## 开发与排查
 
-### 添加新功能
-
-1. **后端新功能**:
-   - 在 `services/` 中添加业务逻辑
-   - 在 `models/` 中定义数据模型
-   - 在 `routes.py` 中添加 API 端点
-
-2. **前端新功能**:
-   - 在 `components/` 中创建可复用组件
-   - 在 `services/` 中添加 API 调用
-   - 在 `types/` 中定义 TypeScript 类型
-
-## Docker 管理命令
-
-### 常用命令
+在 `backend/` 下运行接口及工具测试。接口测试使用替身服务，真实模型、浏览器小窗和第三方账号需要分别验证。
 
 ```bash
-# 查看服务状态
-docker-compose ps
-
-# 查看日志
-docker-compose logs -f
-docker-compose logs backend  # 仅查看后端日志
-docker-compose logs frontend # 仅查看前端日志
-
-# 重启服务
-docker-compose restart
-docker-compose restart backend  # 仅重启后端
-docker-compose restart frontend # 仅重启前端
-
-# 停止服务
-docker-compose down
-
-# 停止并删除数据卷
-docker-compose down -v
-
-# 重新构建镜像
-docker-compose build --no-cache
-
-# 进入容器
-docker-compose exec backend bash
-docker-compose exec frontend sh
+uv run --no-sync python -m pytest tests/test_api_endpoints.py tests/test_tool_manager.py
 ```
 
-### 数据持久化
+- **前端能开，聊天失败**　先试健康检查，再核对模型服务地址、可用模型 ID、授权和后端日志。
+- **知识库查不到刚写的内容**　核对两次请求的租户、工作目录和检索方式，再检查向量服务。
+- **重启后数据不同**　本地数据和日志使用相对路径。请从同一目录启动，容器升级前备份挂载的 `data/` 和 `logs/`。
+- **提交问题**　请附操作系统、启动方式、复现步骤与脱敏后的报错。[反馈问题](https://github.com/EmberRavager/AICustomerService/issues)
 
-- **数据库文件**: `./data/chatbot.db`
-- **向量数据库**: `./data/chroma/`
-- **日志文件**: `./logs/`
-- **Redis数据**: Docker 数据卷 `chatbot-redis-data`
-
-## 🐛 故障排除
-
-### Docker 相关问题
-
-1. **容器启动失败**
-   ```bash
-   # 查看详细日志
-   docker-compose logs backend
-   docker-compose logs frontend
-   
-   # 检查容器状态
-   docker-compose ps
-   ```
-
-2. **端口冲突**
-   - 修改 `docker-compose.yml` 中的端口映射
-   - 或停止占用端口的其他服务
-
-3. **镜像构建失败**
-   ```bash
-   # 清理 Docker 缓存
-   docker system prune -a
-   
-   # 重新构建
-   docker-compose build --no-cache
-   ```
-
-4. **数据丢失**
-   - 检查数据卷挂载是否正确
-   - 确保 `./data` 目录权限正确
-
-### 传统部署问题
-
-1. **OpenAI API 错误**
-   - 检查 API Key 是否正确配置
-   - 确认账户有足够的额度
-   - 检查网络连接
-
-2. **依赖安装失败**
-   - 确保 Python 和 Node.js 版本符合要求
-   - 尝试清除缓存后重新安装
-   - 检查网络连接和代理设置
-
-3. **端口占用**
-   - 检查 3000 和 8000 端口是否被占用
-   - 修改配置文件中的端口设置
-
-4. **数据库问题**
-   - 检查 `data/` 目录权限
-   - 删除数据库文件重新初始化
-
-### 性能优化
-
-1. **Docker 性能优化**
-   - 增加 Docker 内存限制
-   - 使用 SSD 存储 Docker 数据
-   - 启用 Docker BuildKit
-
-2. **应用性能优化**
-   - 配置 Redis 缓存
-   - 调整数据库连接池大小
-   - 启用 Nginx gzip 压缩
-
-### 日志查看
-
-- **后端日志**: `logs/app.log`
-- **前端日志**: 浏览器开发者工具控制台
-- **Docker日志**: `docker-compose logs`
-
-## 🤝 贡献指南
-
-1. Fork 项目
-2. 创建功能分支 (`git checkout -b feature/AmazingFeature`)
-3. 提交更改 (`git commit -m 'Add some AmazingFeature'`)
-4. 推送到分支 (`git push origin feature/AmazingFeature`)
-5. 开启 Pull Request
-
-## 📄 许可证
-
-本项目采用 MIT 许可证 - 查看 [LICENSE](LICENSE) 文件了解详情。
-
-## 🙏 致谢
-
-- [LangChain](https://langchain.com/) - 强大的 LLM 应用开发框架
-- [FastAPI](https://fastapi.tiangolo.com/) - 现代化的 Python Web 框架
-- [React](https://reactjs.org/) - 用户界面构建库
-- [Ant Design](https://ant.design/) - 企业级 UI 设计语言
-- [ChromaDB](https://www.trychroma.com/) - 向量数据库
-
-## 📞 支持
-
-如果您在使用过程中遇到问题，请：
-
-1. 查看本文档的故障排除部分
-2. 检查 [Issues](../../issues) 中是否有类似问题
-3. 创建新的 Issue 描述您的问题
-
----
-
-**Happy Coding! 🚀**#
+基于 [FastAPI](https://fastapi.tiangolo.com/)、[LangChain](https://langchain.com/)、[ChromaDB](https://www.trychroma.com/)、[React](https://react.dev/) 和 [Ant Design](https://ant.design/) 构建。许可声明见[后端项目元数据](backend/pyproject.toml)中的 MIT 标注。
