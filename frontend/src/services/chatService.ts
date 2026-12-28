@@ -1,4 +1,5 @@
 import axios, { AxiosInstance, AxiosResponse } from 'axios';
+import { consumeChatStream } from './chatStream';
 import {
   ChatRequest,
   ChatResponse,
@@ -25,7 +26,7 @@ class ChatService {
   
   constructor() {
     // 从环境变量或配置中获取API基础URL
-    this.baseURL = process.env.REACT_APP_API_URL || 'http://localhost:8000';
+    this.baseURL = (process.env.REACT_APP_API_URL || '').replace(/\/$/, '');
     
     // 创建axios实例
     this.api = axios.create({
@@ -162,17 +163,18 @@ class ChatService {
     onComplete: (fullContent: string) => void,
     onError: (error: string) => void
   ): Promise<void> {
+    let fullContent: string;
     try {
       const response = await fetch(`${this.baseURL}/api/chat/stream`, {
-         method: 'POST',
-         headers: {
-           'Content-Type': 'application/json',
-           ...(localStorage.getItem('tenant_key')
-             ? { 'X-Tenant-Key': localStorage.getItem('tenant_key') as string }
-             : {})
-         },
-         body: JSON.stringify(request),
-       });
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(localStorage.getItem('tenant_key')
+            ? { 'X-Tenant-Key': localStorage.getItem('tenant_key') as string }
+            : {})
+        },
+        body: JSON.stringify(request),
+      });
 
       if (!response.ok) {
         throw new Error(`HTTP error! status: ${response.status}`);
@@ -183,54 +185,22 @@ class ChatService {
         throw new Error('无法获取响应流');
       }
 
-      const decoder = new TextDecoder();
-      let fullContent = '';
-
       try {
-        while (true) {
-          const { done, value } = await reader.read();
-          
-          if (done) {
-            break;
-          }
-
-          const chunk = decoder.decode(value, { stream: true });
-          const lines = chunk.split('\n');
-
-            for (const rawLine of lines) {
-              const line = rawLine.trim();
-              if (!line) continue;
-
-              const payload = line.startsWith('data:') ? line.replace(/^data:\s*/, '') : line;
-              if (!payload) continue;
-
-              try {
-                const data = JSON.parse(payload);
-
-                if (data.type === 'content') {
-                  onChunk(data.content);
-                  fullContent += data.content;
-                } else if (data.type === 'done') {
-                  onComplete(fullContent);
-                  return;
-                } else if (data.type === 'error') {
-                  onError(data.error);
-                  return;
-                }
-              } catch (parseError) {
-                console.warn('解析流数据失败:', parseError);
-              }
-            }
-          }
+        fullContent = await consumeChatStream(reader, onChunk);
       } finally {
         reader.releaseLock();
       }
     } catch (error: any) {
       console.error('流式发送消息失败:', error);
       onError(error.message || '网络请求失败，请检查网络连接');
+      return;
     }
+
+    // The parser has reached one terminal outcome. An exception inside a
+    // consumer's completion callback must not trigger a second error callback.
+    onComplete(fullContent);
   }
-  
+
   /**
    * 获取聊天历史
    */

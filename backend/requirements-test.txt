@@ -1,0 +1,18 @@
+# Lightweight offline-model test dependencies. Full runtime/vector support is
+# installed separately with pyproject.toml/uv.lock.
+fastapi==0.104.1
+uvicorn==0.24.0.post1
+pydantic==2.14.4
+pydantic-settings==2.16.4
+httpx==0.25.2
+requests==2.34.2
+openai==1.109.1
+jieba==0.42.1
+loguru==0.7.3
+python-dotenv==1.2.5
+python-jose==3.5.0
+cryptography==42.0.8
+python-multipart==0.0.37
+pytest==7.4.3
+pytest-asyncio==0.21.1
+PyYAML==6.0.5

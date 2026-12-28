@@ -111,7 +111,7 @@ chmod +x deploy.sh
    cp backend/.env.example .env
    
    # 编辑环境变量（重要！）
-   # 至少需要配置 OPENAI_API_KEY
+   # 填写 JWT_SECRET、ADMIN_PASSWORD 以及所选模型的密钥（默认 QWEN_API_KEY）
    nano .env  # 或使用其他编辑器
    ```
 
@@ -138,13 +138,18 @@ chmod +x deploy.sh
 ### 必需配置
 
 ```env
-# OpenAI API 配置（必需）
-OPENAI_API_KEY=your-openai-api-key-here
-OPENAI_API_BASE=https://api.openai.com/v1
+# 默认模型提供商（可改为 openai 并配置对应 OPENAI_* 字段）
+MODEL_PROVIDER=qwen
+QWEN_API_KEY=
+QWEN_MODEL=qwen-turbo
 
-# JWT 密钥（生产环境必需）
-JWT_SECRET_KEY=your-super-secret-jwt-key-here
+# JWT 和管理员密码（必须填写独立随机值；旧 JWT_SECRET_KEY 仍兼容）
+JWT_SECRET=
+ADMIN_PASSWORD=
+AUTO_SHIP_ENABLED=false
 ```
+
+前端默认同源 /api，由 Nginx 代理至后端；独立开发模式使用 CRA proxy，可显式设置 REACT_APP_API_URL。
 
 ### 可选配置
 
@@ -430,7 +435,7 @@ docker-compose exec backend python -c "import openai; print('API Key configured'
 
 1. **使用强密码**
    ```env
-   JWT_SECRET_KEY=$(openssl rand -base64 32)
+   JWT_SECRET=$(openssl rand -base64 32)
    REDIS_PASSWORD=$(openssl rand -base64 16)
    ```
 

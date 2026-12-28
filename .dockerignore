@@ -1,0 +1,17 @@
+.git
+**/.env
+**/.env.*
+**/.venv
+**/venv
+**/node_modules
+**/__pycache__
+**/.pytest_cache
+**/logs
+frontend/build
+data
+logs
+backend/data/memory
+backend/data/tenants
+backend/data/chroma_db
+backend/data/policy.json
+backend/uploads

@@ -11,15 +11,25 @@ services:
     ports:
       - "8000:8000"
     environment:
-      - PYTHONPATH=/app
-      - ENVIRONMENT=production
-      - LOG_LEVEL=info
-      - DATABASE_URL=sqlite:///./data/chatbot.db
-      - CHROMA_PERSIST_DIRECTORY=/app/data/chroma
-      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
-      - OPENAI_API_BASE=${OPENAI_API_BASE:-https://api.openai.com/v1}
-      - JWT_SECRET_KEY=${JWT_SECRET_KEY:-your-secret-key-here}
-      - CORS_ORIGINS=http://localhost:3000,http://localhost:80
+      PYTHONPATH: /app
+      ENVIRONMENT: production
+      LOG_LEVEL: info
+      DATABASE_URL: sqlite:///./data/chatbot.db
+      CHROMA_PERSIST_DIRECTORY: /app/data/chroma
+      MODEL_PROVIDER: ${MODEL_PROVIDER:-qwen}
+      QWEN_MODEL: ${QWEN_MODEL:-qwen-turbo}
+      QWEN_API_KEY: ${QWEN_API_KEY:-}
+      QWEN_API_BASE: ${QWEN_API_BASE:-https://dashscope.aliyuncs.com/api/v1}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-3.5-turbo}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_API_BASE: ${OPENAI_API_BASE:-https://api.openai.com/v1}
+      JWT_SECRET: "${JWT_SECRET:-${JWT_SECRET_KEY:?Set JWT_SECRET or legacy JWT_SECRET_KEY in .env}}"
+      ADMIN_USERNAME: "${ADMIN_USERNAME:-admin}"
+      ADMIN_PASSWORD: "${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in .env}"
+      DEBUG: "${DEBUG:-false}"
+      ALLOWED_HOSTS: "${ALLOWED_HOSTS:-localhost,127.0.0.1}"
+      CORS_ORIGINS: "${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000,http://localhost:80}"
+      AUTO_SHIP_ENABLED: "${AUTO_SHIP_ENABLED:-false}"
     volumes:
       - ./data:/app/data
       - ./logs:/app/logs

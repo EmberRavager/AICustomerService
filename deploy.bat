@@ -70,7 +70,8 @@ if not exist ".env" (
     call :log_warning ".env 文件不存在，从示例文件创建..."
     if exist "backend\.env.example" (
         copy "backend\.env.example" ".env" >nul
-        call :log_info "请编辑 .env 文件配置必要的环境变量（如 OPENAI_API_KEY）"
+        call :log_info "请填写 .env 的 JWT_SECRET、ADMIN_PASSWORD 和所选模型密钥，再运行部署。"
+        exit /b 1
     ) else (
         call :log_error "找不到 .env.example 文件"
         pause
@@ -117,7 +118,7 @@ REM 等待服务启动
 timeout /t 10 /nobreak >nul
 
 REM 检查后端服务
-curl -f http://localhost:8000/health >nul 2>&1
+curl -f http://localhost:8000/api/health >nul 2>&1
 if errorlevel 1 (
     call :log_error "后端服务启动失败，查看日志:"
     docker-compose logs backend
@@ -165,6 +166,7 @@ echo.
 call :check_dependencies
 call :create_directories
 call :check_env_file
+if errorlevel 1 exit /b 1
 call :build_images
 call :start_services
 call :check_services

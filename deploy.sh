@@ -66,7 +66,8 @@ check_env_file() {
         log_warning ".env 文件不存在，从示例文件创建..."
         if [ -f "backend/.env.example" ]; then
             cp backend/.env.example .env
-            log_info "请编辑 .env 文件配置必要的环境变量（如 OPENAI_API_KEY）"
+            log_info "请填写 .env 的 JWT_SECRET、ADMIN_PASSWORD 和所选模型密钥，再运行部署。"
+            exit 1
         else
             log_error "找不到 .env.example 文件"
             exit 1
@@ -101,7 +102,7 @@ check_services() {
     sleep 10  # 等待服务启动
     
     # 检查后端服务
-    if curl -f http://localhost:8000/health &> /dev/null; then
+    if curl -f http://localhost:8000/api/health &> /dev/null; then
         log_success "后端服务运行正常"
     else
         log_error "后端服务启动失败"
