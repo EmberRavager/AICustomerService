@@ -156,6 +156,7 @@ def test_provider_failure_is_http_error_and_sse_error_not_success(dependencies):
     adapter.fail = True
     app = FastAPI()
     app.include_router(routes.chat_router)
+    app.dependency_overrides[routes.get_tenant_id] = lambda: None
     app.dependency_overrides[routes.get_tenant_id] = lambda: "tenant-test"
     with TestClient(app) as client:
         normal = client.post("/api/chat/", json={"message":"hello","session_id":"s1"})
@@ -225,6 +226,7 @@ def test_assistant_write_failure_does_not_emit_success(dependencies, monkeypatch
     monkeypatch.setattr(MemoryService, "save_chat_history", save)
     app = FastAPI()
     app.include_router(routes.chat_router)
+    app.dependency_overrides[routes.get_tenant_id] = lambda: None
     app.dependency_overrides[routes.get_tenant_id] = lambda: "tenant-test"
     with TestClient(app) as client:
         assert client.post("/api/chat/", json={"message":"hello","session_id":"s1"}).status_code == 500

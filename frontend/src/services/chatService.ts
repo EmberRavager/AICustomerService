@@ -169,6 +169,7 @@ class ChatService {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          ...(localStorage.getItem('auth_token') ? {Authorization: `Bearer ${localStorage.getItem('auth_token')}`} : {}),
           ...(localStorage.getItem('tenant_key')
             ? { 'X-Tenant-Key': localStorage.getItem('tenant_key') as string }
             : {})

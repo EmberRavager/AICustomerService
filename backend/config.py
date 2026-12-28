@@ -80,6 +80,12 @@ class Settings(BaseSettings):
     admin_password: str = os.getenv("ADMIN_PASSWORD", "admin123")
     jwt_secret: str = os.getenv("JWT_SECRET", "change-me")
     jwt_expire_minutes: int = int(os.getenv("JWT_EXPIRE_MINUTES", "720"))
+
+    # Small self-hosted installation: process-local per-shop public request limits.
+    public_session_rate_per_minute: int = Field(30, ge=1)
+    public_chat_rate_per_minute: int = Field(60, ge=1)
+    public_session_ttl_days: int = Field(30, ge=1)
+
     
     # 通用模型配置
     default_model: str = os.getenv("DEFAULT_MODEL", "qwen-turbo")

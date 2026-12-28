@@ -8,9 +8,10 @@
 import json
 import tempfile
 import os
+import re
 import uuid
 from typing import List, Dict, Optional, Any
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from loguru import logger
 
 from models.chat_models import ChatHistory, MessageType, ConversationSummary
@@ -38,6 +39,11 @@ class MemoryService:
         
         logger.info("记忆服务初始化完成")
     
+    def _conversation_path(self, session_id: str) -> str:
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", session_id):
+            raise ValueError("无效会话ID")
+        return os.path.join(self.conversations_dir, f"{session_id}.json")
+
     def _ensure_directories(self):
         """确保必要的目录存在"""
         try:
@@ -168,7 +174,7 @@ class MemoryService:
                 del self.cache_expiry[session_id]
             
             # 删除文件
-            conversation_file = os.path.join(self.conversations_dir, f"{session_id}.json")
+            conversation_file = self._conversation_path(session_id)
             if os.path.exists(conversation_file):
                 os.remove(conversation_file)
             
@@ -242,6 +248,39 @@ class MemoryService:
             logger.error(f"获取用户会话列表失败: {str(e)}")
             raise
 
+    @staticmethod
+    def visitor_is_open(meta: Dict, generation: Optional[str]) -> bool:
+        if not generation or meta.get("visitor_generation") != generation:
+            return False
+        try:
+            return datetime.fromisoformat(meta.get("visitor_expires_at", "")) > datetime.now(timezone.utc)
+        except (ValueError, TypeError):
+            return False
+
+    async def get_visitor_sessions(self, limit: int = 50, offset: int = 0,
+                                   generation: Optional[str] = None) -> List[Dict]:
+        """Read the index once; never return visitor credential material."""
+        with open(self.sessions_file, "r", encoding="utf-8") as f:
+            records = json.load(f)
+        rows = [{"id": session_id, "updated_at": value.get("updated_at", ""),
+                 "manual_mode": bool(value.get("manual_mode")),
+                 "closed": not self.visitor_is_open(value, generation)}
+                for session_id, value in records.items() if value.get("visitor_token_hash")]
+        rows.sort(key=lambda row: row["updated_at"], reverse=True)
+        return rows[offset:offset + limit]
+
+    def _write_sessions(self, sessions_data: Dict) -> None:
+        temporary = None
+        try:
+            with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=self.data_dir,
+                                             delete=False) as file:
+                temporary = file.name
+                json.dump(sessions_data, file, ensure_ascii=False, indent=2)
+            os.replace(temporary, self.sessions_file)
+        finally:
+            if temporary and os.path.exists(temporary):
+                os.unlink(temporary)
+
     async def create_session(self, title: Optional[str] = None, user_id: Optional[str] = None) -> Dict[str, Any]:
         """创建新的聊天会话"""
         try:
@@ -263,8 +302,7 @@ class MemoryService:
                 "bargain_count": 0
             }
 
-            with open(self.sessions_file, "w", encoding="utf-8") as f:
-                json.dump(sessions_data, f, ensure_ascii=False, indent=2)
+            self._write_sessions(sessions_data)
 
             return {
                 "id": session_id,
@@ -302,8 +340,7 @@ class MemoryService:
         existing = sessions_data.get(session_id, {})
         existing.update(updates)
         sessions_data[session_id] = existing
-        with open(self.sessions_file, "w", encoding="utf-8") as f:
-            json.dump(sessions_data, f, ensure_ascii=False, indent=2)
+        self._write_sessions(sessions_data)
         return existing
 
     async def set_manual_mode(self, session_id: str, enabled: bool) -> Dict[str, Any]:
@@ -327,7 +364,7 @@ class MemoryService:
         """完整写入同目录的临时文件，再原子替换旧版本。"""
         if session_id not in self.session_cache:
             return
-        conversation_file = os.path.join(self.conversations_dir, f"{session_id}.json")
+        conversation_file = self._conversation_path(session_id)
         pending_file = None
         try:
             with tempfile.NamedTemporaryFile(
@@ -346,7 +383,7 @@ class MemoryService:
     async def _load_conversation(self, session_id: str, strict: bool = False) -> List[Dict]:
         """追加时拒绝读取失败的历史，避免把损坏文件当作空会话覆盖。"""
         try:
-            conversation_file = os.path.join(self.conversations_dir, f"{session_id}.json")
+            conversation_file = self._conversation_path(session_id)
             if os.path.exists(conversation_file):
                 with open(conversation_file, 'r', encoding='utf-8') as f:
                     history = json.load(f)
@@ -370,6 +407,7 @@ class MemoryService:
 
             existing_session = sessions_data.get(session_id, {})
             sessions_data[session_id] = {
+                **existing_session,
                 "user_id": user_id or existing_session.get("user_id"),
                 "title": existing_session.get("title", f"会话 {session_id[:8]}"),
                 "created_at": existing_session.get("created_at", datetime.now().isoformat()),
@@ -379,11 +417,11 @@ class MemoryService:
                 "bargain_count": existing_session.get("bargain_count", 0)
             }
             
-            with open(self.sessions_file, 'w', encoding='utf-8') as f:
-                json.dump(sessions_data, f, ensure_ascii=False, indent=2)
+            self._write_sessions(sessions_data)
                 
         except Exception as e:
             logger.error(f"更新会话索引失败: {str(e)}")
+            raise
     
     async def _remove_from_session_index(self, session_id: str):
         """从会话索引中移除"""
@@ -395,8 +433,7 @@ class MemoryService:
                 if session_id in sessions_data:
                     del sessions_data[session_id]
                     
-                    with open(self.sessions_file, 'w', encoding='utf-8') as f:
-                        json.dump(sessions_data, f, ensure_ascii=False, indent=2)
+                    self._write_sessions(sessions_data)
                         
         except Exception as e:
             logger.error(f"从会话索引移除失败: {str(e)}")

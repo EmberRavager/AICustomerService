@@ -44,6 +44,7 @@ from routes import (
     admin_router,
 )
 from api.model_api import router as model_router
+from api.merchant_api import merchant_router, public_router
 
 # 获取配置
 settings = get_settings()
@@ -233,6 +234,8 @@ app.include_router(policy_router)
 app.include_router(tenant_router)
 app.include_router(admin_router)
 app.include_router(model_router)
+app.include_router(merchant_router)
+app.include_router(public_router)
 
 # 静态文件服务（如果需要）
 if os.path.exists("static"):

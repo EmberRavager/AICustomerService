@@ -20,6 +20,7 @@ const SideNav: React.FC = () => {
   const navigate = useNavigate();
 
   const items = [
+    { key: '/merchant', icon: <HomeOutlined />, label: '商家工作台' },
     { key: '/overview', icon: <HomeOutlined />, label: '概览' },
     { key: '/robots', icon: <RobotOutlined />, label: '机器人管理' },
     { key: '/chat', icon: <MessageOutlined />, label: '测试聊天' },
@@ -30,7 +31,7 @@ const SideNav: React.FC = () => {
     { key: '/ops', icon: <ToolOutlined />, label: '运维工具' }
   ];
 
-  const selectedKey = items.find(item => location.pathname.startsWith(item.key))?.key || '/overview';
+  const selectedKey = items.find(item => location.pathname.startsWith(item.key))?.key || '/merchant';
 
   return (
     <Sider width={220} className="app-sider">

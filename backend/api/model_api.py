@@ -13,8 +13,9 @@ from loguru import logger
 from config import settings, get_current_model_config
 from models.model_adapter import ModelAdapterFactory, get_model_adapter, reset_model_adapter
 from services.chat_service import ChatService
+from auth import require_admin
 
-router = APIRouter(prefix="/api/models", tags=["模型管理"])
+router = APIRouter(prefix="/api/models", tags=["模型管理"], dependencies=[Depends(require_admin)])
 
 class ModelInfo(BaseModel):
     """模型信息"""

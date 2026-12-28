@@ -44,3 +44,11 @@
   background: rgba(184, 134, 71, 0.1);
   color: var(--accent);
 }
+
+@media(max-width:760px){
+  .app-shell{flex-direction:column!important}
+  .app-sider{width:100%!important;max-width:100%!important;min-width:0!important;flex:0 0 auto!important}
+  .app-sider .sider-brand{display:none}
+  .app-sider .sider-menu{display:flex;overflow:auto;white-space:nowrap;padding:5px;gap:4px}
+  .app-sider .sider-menu .ant-menu-item{flex:none;width:auto;padding:0 10px!important}
+}

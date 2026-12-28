@@ -225,7 +225,13 @@ def client(monkeypatch):
     monkeypatch.setattr(routes, "PolicyService", lambda tenant_id=None: policy_service)
     monkeypatch.setattr(routes, "MemoryService", lambda tenant_id=None: memory_service)
 
+    from config import get_settings
+    from auth import create_access_token
+    cfg = get_settings()
+    monkeypatch.setattr(cfg, "admin_password", "test-only-admin-pass")
+    monkeypatch.setattr(cfg, "jwt_secret", "test-only-admin-secret-12345678901234567890")
     with TestClient(app) as test_client:
+        test_client.headers["Authorization"] = "Bearer " + create_access_token(cfg.admin_username)
         yield test_client
 
     app.dependency_overrides.clear()

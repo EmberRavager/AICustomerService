@@ -9,12 +9,16 @@ const API_BASE_URL = (process.env.REACT_APP_API_URL || '').replace(/\/$/, '');
  */
 const apiRequest = async (endpoint, options = {}) => {
   const url = `${API_BASE_URL}${endpoint}`;
+  const token = localStorage.getItem("auth_token");
+  const tenantKey = localStorage.getItem("tenant_key");
   const config = {
+    ...options,
     headers: {
       'Content-Type': 'application/json',
+      ...(token ? {Authorization: `Bearer ${token}`} : {}),
+      ...(tenantKey ? {'X-Tenant-Key': tenantKey} : {}),
       ...options.headers,
     },
-    ...options,
   };
 
   try {
