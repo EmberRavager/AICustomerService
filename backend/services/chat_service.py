@@ -102,6 +102,15 @@ class ChatService:
             policy_service = PolicyService(tenant_id)
             model_adapter = self._get_model_adapter(tenant_id)
 
+            # 先读取历史，当前用户消息由 _build_messages 单独追加一次。
+            conversation_history = (
+                await memory_service.get_conversation_memory(
+                    session_id, window_size=self.chat_settings.memory_window
+                )
+                if self.chat_settings.enable_memory
+                else []
+            )
+
             await self._save_message_to_history(
                 session_id=session_id,
                 message_type=MessageType.USER,
@@ -151,14 +160,6 @@ class ChatService:
                         model_used=self.settings.default_model,
                         confidence=1.0
                     )
-
-            if self.chat_settings.enable_memory:
-                conversation_history = await memory_service.get_conversation_memory(
-                    session_id,
-                    window_size=self.chat_settings.memory_window
-                )
-            else:
-                conversation_history = []
 
             context = request.context or {}
             item_id = self._get_item_id(request)
@@ -320,6 +321,15 @@ class ChatService:
             policy_service = PolicyService(tenant_id)
             model_adapter = self._get_model_adapter(tenant_id)
 
+            # 先读取历史，当前用户消息由 _build_messages 单独追加一次。
+            conversation_history = (
+                await memory_service.get_conversation_memory(
+                    session_id, window_size=self.chat_settings.memory_window
+                )
+                if self.chat_settings.enable_memory
+                else []
+            )
+
             # 保存用户消息到历史记录
             await self._save_message_to_history(
                 session_id=session_id,
@@ -362,14 +372,6 @@ class ChatService:
                     yield {"type": "done", "full_content": response_message, "session_id": session_id}
                     return
             
-            # 获取会话历史
-            if self.chat_settings.enable_memory:
-                conversation_history = await memory_service.get_conversation_memory(
-                    session_id=session_id,
-                    window_size=self.chat_settings.memory_window
-                )
-            else:
-                conversation_history = []
             
             # 搜索相关知识/商品信息
             context = request.context or {}

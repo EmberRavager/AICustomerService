@@ -57,9 +57,9 @@ class MemoryService:
         try:
             session_id = history_item.session_id
             
-            # 更新内存缓存
-            if session_id not in self.session_cache:
-                self.session_cache[session_id] = []
+            # 服务实例可以跨请求重建或独立缓存；每次追加都从持久化历史开始，
+            # 避免新实例或过期的内存快照覆盖其他请求已经保存的消息。
+            self.session_cache[session_id] = await self._load_conversation(session_id)
             
             history_dict = {
                 "id": history_item.id,
@@ -88,18 +88,11 @@ class MemoryService:
     async def get_chat_history(self, session_id: str, limit: int = 50) -> List[ChatHistory]:
         """获取聊天历史记录"""
         try:
-            # 先检查内存缓存
-            if session_id in self.session_cache and self._is_cache_valid(session_id):
-                history_data = self.session_cache[session_id][-limit:]
-            else:
-                # 从文件加载
-                history_data = await self._load_conversation(session_id)
-                if history_data:
-                    self.session_cache[session_id] = history_data
-                    self.cache_expiry[session_id] = datetime.now() + timedelta(hours=1)
-                    history_data = history_data[-limit:]
-                else:
-                    history_data = []
+            # 本地文件是事实来源；其它 MemoryService 实例可能已追加消息。
+            history_data = await self._load_conversation(session_id)
+            self.session_cache[session_id] = history_data
+            self.cache_expiry[session_id] = datetime.now() + timedelta(hours=1)
+            history_data = history_data[-limit:]
             
             # 转换为ChatHistory对象
             chat_history = []
@@ -150,6 +143,9 @@ class MemoryService:
             # 这个方法主要用于触发记忆更新逻辑
             # 实际的保存已经在save_chat_history中完成
             
+            # 用户和助手消息由不同实例写入时，也要使用最新的已保存历史。
+            self.session_cache[session_id] = await self._load_conversation(session_id)
+
             # 检查是否需要生成对话摘要
             if session_id in self.session_cache:
                 conversation_length = len(self.session_cache[session_id])
