@@ -30,6 +30,10 @@ services:
       ALLOWED_HOSTS: "${ALLOWED_HOSTS:-localhost,127.0.0.1}"
       CORS_ORIGINS: "${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000,http://localhost:80}"
       AUTO_SHIP_ENABLED: "${AUTO_SHIP_ENABLED:-false}"
+      PUBLIC_SESSION_RATE_PER_MINUTE: "${PUBLIC_SESSION_RATE_PER_MINUTE:-30}"
+      PUBLIC_CHAT_RATE_PER_MINUTE: "${PUBLIC_CHAT_RATE_PER_MINUTE:-60}"
+      PUBLIC_SESSION_TTL_DAYS: "${PUBLIC_SESSION_TTL_DAYS:-30}"
+      MERCHANT_FAQ_TIMEOUT_SECONDS: "${MERCHANT_FAQ_TIMEOUT_SECONDS:-15}"
     volumes:
       - ./data:/app/data
       - ./logs:/app/logs

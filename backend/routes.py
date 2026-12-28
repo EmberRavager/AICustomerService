@@ -21,7 +21,7 @@ from services.memory_service import MemoryService
 from services.knowledge_service import KnowledgeService
 from services.policy_service import PolicyService
 from services.tenant_service import TenantService
-from auth import create_access_token, require_admin
+from auth import create_access_token, require_admin, require_admin_request, authenticate_admin
 from models.chat_models import (
     ChatRequest,
     ChatResponse,
@@ -38,7 +38,7 @@ chat_router = APIRouter(prefix="/api/chat", tags=["chat"])
 knowledge_router = APIRouter(prefix="/api/knowledge", tags=["knowledge"])
 order_router = APIRouter(prefix="/api/orders", tags=["orders"])
 policy_router = APIRouter(prefix="/api/policy", tags=["policy"])
-tenant_router = APIRouter(prefix="/api/tenants", tags=["tenants"])
+tenant_router = APIRouter(prefix="/api/tenants", tags=["tenants"], dependencies=[Depends(require_admin)])
 admin_router = APIRouter(prefix="/api/admin", tags=["admin"])
 
 
@@ -66,6 +66,7 @@ def get_tenant_service() -> TenantService:
 def get_tenant_id(
     request: Request, tenant_service: TenantService = Depends(get_tenant_service)
 ) -> Optional[str]:
+    require_admin_request(request)
     api_key = request.headers.get("X-Tenant-Key")
     if not api_key:
         return None
@@ -181,7 +182,7 @@ async def health_check():
         return JSONResponse(
             status_code=503,
             content=create_response(
-                success=False, code=503, message=f"系统异常: {str(e)}"
+                success=False, code=503, message="系统异常，请查看服务端日志"
             ),
         )
 
@@ -422,7 +423,7 @@ async def delete_chat_session(
         raise HTTPException(status_code=500, detail="删除会话失败")
 
 
-@chat_router.get("/settings", response_model=Dict[str, Any])
+@chat_router.get("/settings", response_model=Dict[str, Any], dependencies=[Depends(require_admin)])
 async def get_chat_settings(chat_service: ChatService = Depends(get_chat_service)):
     """
     获取聊天设置
@@ -437,7 +438,7 @@ async def get_chat_settings(chat_service: ChatService = Depends(get_chat_service
         raise HTTPException(status_code=500, detail="获取聊天设置失败")
 
 
-@chat_router.put("/settings", response_model=Dict[str, Any])
+@chat_router.put("/settings", response_model=Dict[str, Any], dependencies=[Depends(require_admin)])
 async def update_chat_settings(
     settings_update: ChatSettings, chat_service: ChatService = Depends(get_chat_service)
 ):
@@ -730,11 +731,7 @@ async def update_policy(
 async def admin_login(payload: AdminLoginRequest):
     """管理员登录"""
     try:
-        settings = get_settings()
-        if (
-            payload.username != settings.admin_username
-            or payload.password != settings.admin_password
-        ):
+        if not authenticate_admin(payload.username, payload.password):
             raise HTTPException(status_code=401, detail="用户名或密码错误")
 
         token = create_access_token(payload.username)

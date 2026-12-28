@@ -6,6 +6,7 @@
 """
 
 import os
+import re
 import json
 import uuid
 from typing import Dict, Any, Optional
@@ -105,6 +106,8 @@ class TenantService:
         return None
 
     def get_tenant_base_dir(self, tenant_id: str) -> str:
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", tenant_id):
+            raise ValueError("无效租户ID")
         return os.path.join(self.base_dir, tenant_id)
 
     def get_tenant_config(self, tenant_id: str) -> Dict[str, Any]:

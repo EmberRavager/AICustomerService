@@ -1,10 +1,10 @@
 # AI Customer Service · 智能客服
 
-**从一句「这款耳机能连几台设备」，看懂一个能接待顾客的 AI 客服是怎么搭起来的。**
+**给小商家的一套自建在线客服：把常见问题整理成知识，发布客服链接或网站小窗，无法确认时交给人工。**
 
 会聊天只是第一步。顾客希望答案有依据，追问时不用重复前情，需要人工时也能顺利交接。这个项目把这三件事放进同一个可以本地运行的客服工作台。
 
-[本地启动](#本地启动) · [试一次人工接管](#试一次人工接管) · [查知识库](#查知识库) · [接入已有网站](#接入已有网站) · [接口索引](#接口索引)
+[本地启动](#本地启动) · [商家快速上手](#商家快速上手) · [接入已有网站](#接入已有网站) · [安全与迁移](#安全与迁移) · [接口索引](#接口索引)
 
 ## 跟着一位顾客走一遍
 
@@ -14,9 +14,9 @@
 | --- | --- | --- |
 | 这款耳机能同时连手机和电脑吗？ | 说的是哪个型号？商品资料里有明确说明吗？ | 对照[商品资料和知识检索](backend/services/knowledge_service.py)，检查发给模型的内容是否真的包含这条信息。 |
 | 那两边能同时放音乐吗？ | 「两边」指什么？刚才说的是连接，还是同时播放？ | 检查[同一会话的历史](backend/services/memory_service.py)。即使支持双设备连接，也要单独找同时播放的依据。 |
-| 能找人帮我确认一下吗？ | 客服是否已经接手这段对话？ | 在工作台开启接管，确认[聊天服务](backend/services/chat_service.py#L101-L135)只记录新消息并返回等待提示，不继续生成商品答复。 |
+| 能找人帮我确认一下吗？ | 客服是否已经接手这段对话？ | 在工作台开启接管，确认[聊天服务](backend/services/chat_service.py)只记录新消息并返回等待提示，不继续生成商品答复。 |
 
-可以把它当作一个小型客服系统来用，也可以当作一份工程示例来读。第一次体验建议先试人工接管，能直接看到同一个会话里的处理方式怎样随状态改变。
+可以把它当作一个小型客服系统来用，也可以当作一份工程示例来读。第一次体验建议走下面的商家快速上手，不需要配置租户 Key 或绑定电商账号。
 
 <details>
 <summary>如果想照着源码搭一遍，从这几处开始</summary>
@@ -27,9 +27,9 @@
 | 给不同机器人配置模型和数据 | `/robots`、`/models` | [租户配置](backend/services/tenant_service.py) · [模型适配](backend/models/model_adapter.py) |
 | 编辑条目，对比关键词、向量和混合检索 | `/knowledge` | [知识库服务](backend/services/knowledge_service.py) |
 | 调整询价、风险拦截和接管策略 | `/policies` | [策略服务](backend/services/policy_service.py) |
-| 让访客从网页发起对话 | `/support`、`/widget` | [访客页](frontend/src/pages/PublicChatPage.tsx) · [小窗脚本](backend/static/widget.js) |
+| 让访客从网页发起对话 | `/support/{public_id}` | [访客页](frontend/src/pages/PublicChatPage.tsx) · [小窗脚本](backend/static/widget.js) |
 
-工作台使用 React，聊天和管理接口由 FastAPI 提供。沿着[聊天入口](backend/routes.py)进入[消息组装](backend/services/chat_service.py#L155-L181)，再看[商品资料如何进入提示词](backend/services/chat_service.py#L217-L267)，可以把表里的三件事连起来。
+工作台使用 React，聊天和管理接口由 FastAPI 提供。沿着[聊天入口](backend/routes.py)进入[消息组装](backend/services/chat_service.py)，再看[商品资料如何进入提示词](backend/services/chat_service.py)，可以把表里的三件事连起来。
 
 </details>
 
@@ -58,7 +58,7 @@ QWEN_MODEL=qwen-turbo
 QWEN_API_KEY=替换为自己的模型密钥
 ADMIN_USERNAME=local_admin
 ADMIN_PASSWORD=替换为独立的管理密码
-JWT_SECRET=替换为随机生成的长密钥
+JWT_SECRET=替换为至少32字符的随机密钥
 AUTO_SHIP_ENABLED=false
 ```
 
@@ -89,95 +89,57 @@ HOST=127.0.0.1 npm start
 
 打开 [工作台](http://127.0.0.1:3000/)。开发模式默认通过 CRA proxy 请求 localhost:8000；Docker 中默认通过同源 /api 路由访问后端。需要直连其他后端时可显式设置 REACT_APP_API_URL，并配合后端允许的来源。查看[前端路由](frontend/src/App.tsx)和[请求配置](frontend/src/services/chatService.ts)。
 
-## 试一次人工接管
+## 商家快速上手
 
-确认策略页启用了「人工接管」。下面的命令创建一个测试会话，开启接管，再往同一会话发送消息。需要 curl 和 Python 3。
+这是单店主/运营者自建版本，不是多账号 SaaS。安装者只配置一次服务端模型密钥、管理员账号和密码；工作台内不会要求商家填写模型或租户 Key。
 
-```bash
-API=http://127.0.0.1:8000/api
-SESSION_ID=$(curl -fsS -X POST "$API/chat/sessions" |
-  python3 -c 'import json, sys; print(json.load(sys.stdin)["data"]["id"])')
+1. 打开 http://127.0.0.1:3000/（Docker 默认前端端口 80），使用已配置的管理员账号登录。
+2. 创建虚构的「蓝鲸小店」，添加问题「多久发货？」；答案「48 小时内发货。」，保存。
+3. 在「测试客服」先输入「多久发货？」，再换一种问法「什么时候能发出？」。前者直接返回商家原文，不调用模型；后者调用服务端模型尝试选择 FAQ，可能产生费用。预览不会写入顾客收件箱。
+4. 点击「发布客服」，复制生成的链接，在另一个浏览器或隐身窗口打开。顾客不需要登录或输入密钥。
+5. 在顾客页面提问「多久发货？」或「什么时候能发出？」。精确匹配直接回复商家原文；其他问题由模型从有限候选 FAQ 中选择一个已有编号，只有明确且能覆盖问题的有效编号才返回对应商家原文。模型不生成业务答案，不匹配、不明确、多意图、格式错误或模型不可用时转人工。
+6. 再问「能否寄到月球？」。没有可靠 FAQ 时，系统不编造答案，直接标记人工待处理；顾客也可主动点击「联系人工客服」。
+7. 返回商家工作台，点击刷新收件箱、选择会话，已转人工的会话可直接撰写并发送回复。AI 模式必须先接管。顾客端每 5 秒读取新消息，也可手动刷新。
+8. 修改已发布 FAQ 后先保存草稿，点击「更新发布」才会影响顾客。取消发布立即拒绝公开访问，重新发布不会恢复此前访客凭证。
 
-curl -fsS -X POST "$API/chat/sessions/$SESSION_ID/manual?enabled=true"
-curl -fsS "$API/chat/" -H 'Content-Type: application/json' \
-  -d "{\"session_id\":\"$SESSION_ID\",\"message\":\"请让客服帮我确认耳机型号。\"}"
-```
+人工待处理表示已经进入店主收件箱，不保证商家在线或接单。没有订单查询、退款、自动发货或第三方账号操作。旧管理页面仍可进入，但不等同于本次公开客服问答范围。
 
-看响应里的 `data.message`。正常情况下会提示当前会话已转人工。再查会话状态，并关闭测试会话的接管开关。
+<details>
+<summary>工程调试入口</summary>
 
-```bash
-curl -fsS "$API/chat/sessions/$SESSION_ID/meta"
-curl -fsS -X POST "$API/chat/sessions/$SESSION_ID/manual?enabled=false"
-```
+通过工作台登录取得管理员 Bearer JWT 后，作为安装者可测试原来 API 的普通/SSE 聊天、知识库、会话管理和策略。不要将管理员令牌写进 URL、浏览器公共页面或代码库；通过 `Authorization: Bearer <admin-token>` 传入（额外的 `X-Tenant-Key` 仅用于选择已登录的租户）。
 
-接管开关改变的是机器人接下来的行为。出现等待提示后，还需要在实际客服流程中确认有真人接单。顾客说「转人工」和坐席已经接手是两个不同的状态。
+当前模型适配器仍为同步生成，原 SSE 管理聊天发送完整文本事件及终止事件，不是模型逐 Token 流。公开客服首版使用完成后的历史读取与轮询，不伪装实时推送。
 
-### 测试商品问答和追问
-
-关闭接管后，在同一终端试下面两次请求。先在知识库页面创建虚构的商品资料（标题「蓝鲸 A1」，内容「支持双设备同时连接」），确认已开启知识库策略。第一条询问商品，第二条只发一句追问。这两次请求会调用你配置的模型，可能产生费用。
-
-```bash
-curl -fsS "$API/chat/" -H 'Content-Type: application/json' --data-binary @- <<JSON
-{
-  "session_id": "$SESSION_ID",
-  "message": "蓝鲸 A1 耳机能同时连手机和电脑吗？"
-}
-JSON
-
-curl -fsS "$API/chat/" -H 'Content-Type: application/json' --data-binary @- <<JSON
-{
-  "session_id": "$SESSION_ID",
-  "message": "那两边能同时放音乐吗？"
-}
-JSON
-```
-
-第一轮可以根据说明回答。第二轮省略了型号，观察回复能否接上前文，再看它有没有把「能同时连接」推断成「能同时播放」。资料没有说明同时播放，理想的回复应该指出还需要确认。你可以用这两点判断模型表现。
-
-商品事实以服务端检索为准，客户端不能通过 context.item_info 或 context.knowledge 注入伪造的商品或知识库资料。
-
-## 查知识库
-
-先在 [知识库](http://127.0.0.1:3000/knowledge) 添加一条测试说明，例如「蓝鲸耳机支持同时配对两台设备」。用同一个机器人执行查询。
-
-```bash
-curl -fsS -G http://127.0.0.1:8000/api/knowledge/ \
-  --data-urlencode 'query=蓝鲸耳机' \
-  --data-urlencode 'search_type=keyword' \
-  --data-urlencode 'limit=3'
-```
-
-再试 `vector` 或 `hybrid`，比较返回的条目和顺序。普通对话与 SSE 共用 [聊天执行流程](backend/services/chat_service.py)：先检查人工接管/风险，再按知识库策略取商品或检索资料，资料作为不可信参考数据加入模型上下文。**检索命中、资料进入模型输入、回答与资料一致，要分开验证。**
-
-当前模型适配器仍为同步生成，不是真正的模型逐 token 流。SSE 会发送一条完整文本事件和终止事件，不人工拆词、延迟或改变空格；只有成功保存回复后才发送完成事件，异常会返回错误。
+</details>
 
 ## 接入已有网站
 
-- **独立聊天页**　先打开 [访客页](http://127.0.0.1:3000/support)，验证发送和历史记录。
-- **右下角小窗**　在本地测试页引入以下脚本，后台从 `backend/` 目录启动时会挂载 `/static`。
+发布后可直接复制独立客服链接，格式为 `/support/<公开店铺ID>`。工作台还提供网页嵌入 HTML，复制即可。手动嵌入例子（替换为工作台生成的真实公开 URL）：
 
 ```html
-<script src="http://127.0.0.1:8000/static/widget.js"
-        data-url="http://127.0.0.1:3000/widget"
-        data-title="在线客服"></script>
+<iframe src="https://YOUR-SUPPORT-HOST/support/PUBLIC_ID?embed=1"
+        title="在线客服" width="360" height="560"></iframe>
 ```
 
-**多机器人接入**　从 `/robots` 创建测试机器人。服务端请求可通过 `X-Tenant-Key` 传入对应的租户 Key，查询知识和发送消息时使用同一租户。上面的本地示例使用默认上下文。浏览器端代码和 URL 对访客可见，勿将长期凭证、管理令牌或店铺 Cookie 写入嵌入代码。
+公开店铺 ID 只是入口地址，不是密码。访客初次进入后由服务端签发只限其会话的随机凭证。浏览器仅保存该访客凭证，不需要管理员令牌或租户 Key。iframe 跨域存储受浏览器隐私策略影响时，重新加载可能创建新会话；独立页面可作为备用入口。
 
-<details>
-<summary>管理员、店铺与订单配置</summary>
+## 安全与迁移
 
-管理登录使用 `POST /api/admin/login`，`GET /api/admin/me` 可核对 Bearer 令牌。机器人配置由 `/api/tenants` 管理。闲鱼账号绑定为可选功能，在授权的测试环境中配置。不要把真实 Cookie 写进示例、截图或 Issue。
-
-订单回调由 `POST /api/orders/callback` 处理。自动发货相关策略可能触发回复文本，请先用测试数据检查已有策略。`AUTO_SHIP_ENABLED` 影响初始默认值，已有策略文件需要单独检查。回调响应不能代替实际履约凭据。
-
-</details>
+- 原版 `/support?tenant_key=…`、`/widget?tenant_key=…` 已停用。部署者应删除旧嵌入代码、在管理员页面重置曾暴露的租户 Key，改为新发布链接。
+- 旧管理 API（包括会话历史、知识库、策略、租户、模型、订单回调）要求管理员 Bearer JWT；`X-Tenant-Key` 只是管理员已登录后的租户选择器。旧服务器调用需补充管理员认证。管理员登录必须使用独立密码和至少 32 字符的密钥，旧版令牌失效后重新登录。
+- 公开 API 只作用于已发布店铺；凭证与该店铺、会话及发布世代绑定，仅存服务端 SHA-256，默认 30 天有效，取消发布撤销。访客不具备管理、订单或其他会话访问能力。
+- 默认单进程每店每分钟创建访客会话 30 次、聊天 60 次，均可在环境变量配置。限流不是全站 DDoS 防护，重启后不会保留窗口；大流量上线前需补反向代理限流、持久化配额、监控、隐私条款、数据保留和删除机制。
+- 使用 HTTPS、限制服务监听与管理访问范围、备份 `data/`。首版文件存储及会话锁面向单进程安装，不宣称支持跨进程并发或多商家账号隔离；一个管理员可管理此安装内的多个店铺。
+- 非精确 FAQ 的预览与顾客查询会调用配置的模型服务（单次 FAQ 选择，默认 15 秒等待，可由 MERCHANT_FAQ_TIMEOUT_SECONDS 配置），并发送顾客问题和候选已填 FAQ。先按字词重叠排序，最多 24 条、24,000 字符的完整候选资料；模型只能选择合法编号，返回内容始终来自商家原文。超时后不重试，已发出的同步模型请求可能仍在后台结束。真实模型可能错误选中某条合法 FAQ，或未召回全部语义相似问题；离线测试只证明流程和输出边界，不证明真实模型的语义准确率。分享给真实顾客之前请完成实际模型验收。
 
 ## 接口索引
 
 | 用途 | 路径 |
 | --- | --- |
 | 服务检查 | `GET /api/health` |
+| 商家工作台（管理员） | `/api/merchant/shops`、`/api/merchant/shops/{shop_id}/faqs`、`preview`、`publish`、`inbox` |
+| 顾客（会话凭证） | `/api/public/shops/{public_id}`、`.../sessions`、`.../sessions/{session_id}/history`、`chat`、`handoff` |
 | 普通对话与 SSE | `POST /api/chat/`、`POST /api/chat/stream` |
 | 会话与历史 | `GET /api/chat/sessions`、`GET /api/chat/history` |
 | 接管开关 | `POST /api/chat/sessions/{session_id}/manual?enabled=true` |

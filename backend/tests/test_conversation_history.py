@@ -171,6 +171,7 @@ def test_http_chat_and_stream_share_reloadable_history(chat_and_adapter):
     _, adapter = chat_and_adapter
     app = FastAPI()
     app.include_router(routes.chat_router)
+    app.dependency_overrides[routes.get_tenant_id] = lambda: None
     # Use a fresh real service instance on every request, as the app does.
     app.dependency_overrides[routes.get_chat_service] = chat_module.ChatService
     app.dependency_overrides[routes.get_tenant_id] = lambda: "tenant-http"
