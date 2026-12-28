@@ -72,7 +72,7 @@ uv run --no-sync python main.py
 <summary>换模型、使用 Docker 或在 Windows 上启动</summary>
 
 - 切换提供商时同步调整 `MODEL_PROVIDER` 和对应的模型、密钥、接口地址。例如 `openai` 使用 `OPENAI_MODEL`、`OPENAI_API_KEY` 和 `OPENAI_API_BASE`。完整映射见 [config.py](backend/config.py) 和 [模型适配器](backend/models/model_adapter.py)。
-- Docker 路线见 [部署指南](DOCKER_GUIDE.md) 和 [Compose 文件](docker-compose.yml)。当前映射为前端 80、后端 8000、Redis 6379。启动前限制监听范围，核对后端实际收到的环境变量。Compose 中的 `JWT_SECRET_KEY` 与后端读取的 `JWT_SECRET` 名称不同，需向容器显式传入 `JWT_SECRET`。所选模型及其凭证也需传入容器。
+- Docker 路线见 [部署指南](DOCKER_GUIDE.md) 和 [Compose 文件](docker-compose.yml)。当前映射为前端 80、后端 8000、Redis 6379。启动前限制监听范围，核对后端实际收到的环境变量。复制 [环境变量模板](backend/.env.example) 到根目录 .env，设置随机 JWT_SECRET、独立 ADMIN_PASSWORD 和所选模型凭证。Compose 默认 Qwen，兼容旧 JWT_SECRET_KEY；默认不开启自动发货。
 - Windows 依赖安装可参考 [Windows 环境说明](backend/WINDOWS_SETUP.md)。构建向量检索依赖遇到问题时，先核对 Python 版本、平台和编译工具。
 
 </details>
@@ -84,10 +84,10 @@ uv run --no-sync python main.py
 ```bash
 cd frontend
 npm ci
-HOST=127.0.0.1 REACT_APP_API_URL=http://127.0.0.1:8000 npm start
+HOST=127.0.0.1 npm start
 ```
 
-打开 [工作台](http://127.0.0.1:3000/)。需要更换端口时，前端 API 地址与后端允许的来源要一起调整。查看[前端路由](frontend/src/App.tsx)和[请求配置](frontend/src/services/chatService.ts)。
+打开 [工作台](http://127.0.0.1:3000/)。开发模式默认通过 CRA proxy 请求 localhost:8000；Docker 中默认通过同源 /api 路由访问后端。需要直连其他后端时可显式设置 REACT_APP_API_URL，并配合后端允许的来源。查看[前端路由](frontend/src/App.tsx)和[请求配置](frontend/src/services/chatService.ts)。
 
 ## 试一次人工接管
 
@@ -114,16 +114,13 @@ curl -fsS -X POST "$API/chat/sessions/$SESSION_ID/manual?enabled=false"
 
 ### 测试商品问答和追问
 
-关闭接管后，在同一终端试下面两次请求。第一条附上虚构的商品资料，第二条只发一句追问。这两次请求会调用你配置的模型，可能产生费用。
+关闭接管后，在同一终端试下面两次请求。先在知识库页面创建虚构的商品资料（标题「蓝鲸 A1」，内容「支持双设备同时连接」），确认已开启知识库策略。第一条询问商品，第二条只发一句追问。这两次请求会调用你配置的模型，可能产生费用。
 
 ```bash
 curl -fsS "$API/chat/" -H 'Content-Type: application/json' --data-binary @- <<JSON
 {
   "session_id": "$SESSION_ID",
-  "message": "蓝鲸耳机能同时连手机和电脑吗？",
-  "context": {
-    "item_info": {"型号": "蓝鲸 A1", "说明": "支持双设备同时连接。"}
-  }
+  "message": "蓝鲸 A1 耳机能同时连手机和电脑吗？"
 }
 JSON
 
@@ -137,7 +134,7 @@ JSON
 
 第一轮可以根据说明回答。第二轮省略了型号，观察回复能否接上前文，再看它有没有把「能同时连接」推断成「能同时播放」。资料没有说明同时播放，理想的回复应该指出还需要确认。你可以用这两点判断模型表现。
 
-这里的 `context.item_info` 只用于构造本地样例。实际接入时，商品事实应以可信的商品数据为准。
+商品事实以服务端检索为准，客户端不能通过 context.item_info 或 context.knowledge 注入伪造的商品或知识库资料。
 
 ## 查知识库
 
@@ -150,7 +147,9 @@ curl -fsS -G http://127.0.0.1:8000/api/knowledge/ \
   --data-urlencode 'limit=3'
 ```
 
-再试 `vector` 或 `hybrid`，比较返回的条目和顺序。接着看[普通对话](backend/services/chat_service.py#L155-L181)和[流式对话](backend/services/chat_service.py#L375-L410)这两条路径。普通对话会按商品 ID 尝试取商品信息，流式对话还包含知识检索分支。**检索命中、资料进入模型输入、回答与资料一致，要分开验证。**
+再试 `vector` 或 `hybrid`，比较返回的条目和顺序。普通对话与 SSE 共用 [聊天执行流程](backend/services/chat_service.py)：先检查人工接管/风险，再按知识库策略取商品或检索资料，资料作为不可信参考数据加入模型上下文。**检索命中、资料进入模型输入、回答与资料一致，要分开验证。**
+
+当前模型适配器仍为同步生成，不是真正的模型逐 token 流。SSE 会发送一条完整文本事件和终止事件，不人工拆词、延迟或改变空格；只有成功保存回复后才发送完成事件，异常会返回错误。
 
 ## 接入已有网站
 
@@ -192,12 +191,14 @@ curl -fsS -G http://127.0.0.1:8000/api/knowledge/ \
 在 `backend/` 下运行接口及工具测试。接口测试使用替身服务，真实模型、浏览器小窗和第三方账号需要分别验证。
 
 ```bash
-uv run --no-sync python -m pytest tests/test_api_endpoints.py tests/test_tool_manager.py
+uv run --no-sync python -m pytest
 ```
+
+也可单独安装 backend/requirements-test.txt 运行离线测试，无需模型密钥或向量服务。前端测试在 frontend/ 下运行 CI=true npm test -- --watchAll=false --runInBand；npm run build 构建产物（仓库现有 ESLint 警告仍保留）。
 
 - **前端能开，聊天失败**　先试健康检查，再核对模型服务地址、可用模型 ID、授权和后端日志。
 - **知识库查不到刚写的内容**　核对两次请求的租户、工作目录和检索方式，再检查向量服务。
-- **重启后数据不同**　本地数据和日志使用相对路径。请从同一目录启动，容器升级前备份挂载的 `data/` 和 `logs/`。
+- **重启后数据不同**　本地数据和日志使用相对路径。会话历史以单文件原子替换保存，仍非多进程数据库事务。请从同一目录启动，容器升级前备份挂载的 `data/` 和 `logs/`。
 - **提交问题**　请附操作系统、启动方式、复现步骤与脱敏后的报错。[反馈问题](https://github.com/EmberRavager/AICustomerService/issues)
 
 基于 [FastAPI](https://fastapi.tiangolo.com/)、[LangChain](https://langchain.com/)、[ChromaDB](https://www.trychroma.com/)、[React](https://react.dev/) 和 [Ant Design](https://ant.design/) 构建。许可声明见[后端项目元数据](backend/pyproject.toml)中的 MIT 标注。

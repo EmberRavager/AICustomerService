@@ -4,8 +4,8 @@
 .env.development
 .env.production
 .env.example
+!backend/.env.example
 backend/.env
-backend/.env.example
 backend/config.py
 frontend/.env
 
@@ -33,6 +33,7 @@ wheels/
 PIPFILE.lock
 
 # 虚拟环境
+.venv/
 venv/
 env/
 ENV/
@@ -89,7 +90,6 @@ musk_*.srt
 musk_*.mp4
 
 # Docker
-.dockerignore
 
 # 测试覆盖率
 coverage/

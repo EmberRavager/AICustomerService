@@ -6,6 +6,7 @@
 """
 
 import json
+import tempfile
 import os
 import uuid
 from typing import List, Dict, Optional, Any
@@ -59,7 +60,7 @@ class MemoryService:
             
             # 服务实例可以跨请求重建或独立缓存；每次追加都从持久化历史开始，
             # 避免新实例或过期的内存快照覆盖其他请求已经保存的消息。
-            self.session_cache[session_id] = await self._load_conversation(session_id)
+            self.session_cache[session_id] = await self._load_conversation(session_id, strict=True)
             
             history_dict = {
                 "id": history_item.id,
@@ -323,36 +324,42 @@ class MemoryService:
         return datetime.now() < self.cache_expiry[session_id]
     
     async def _persist_conversation(self, session_id: str):
-        """持久化对话到文件"""
+        """完整写入同目录的临时文件，再原子替换旧版本。"""
+        if session_id not in self.session_cache:
+            return
+        conversation_file = os.path.join(self.conversations_dir, f"{session_id}.json")
+        pending_file = None
         try:
-            if session_id not in self.session_cache:
-                return
-            
-            conversation_file = os.path.join(self.conversations_dir, f"{session_id}.json")
-            with open(conversation_file, 'w', encoding='utf-8') as f:
-                json.dump(
-                    self.session_cache[session_id], 
-                    f, 
-                    ensure_ascii=False, 
-                    indent=2
-                )
-                
-        except Exception as e:
-            logger.error(f"持久化对话失败: {str(e)}")
-    
-    async def _load_conversation(self, session_id: str) -> List[Dict]:
-        """从文件加载对话"""
+            with tempfile.NamedTemporaryFile(
+                mode="w", encoding="utf-8", dir=self.conversations_dir, delete=False
+            ) as output:
+                pending_file = output.name
+                json.dump(self.session_cache[session_id], output, ensure_ascii=False, indent=2)
+            os.replace(pending_file, conversation_file)
+        finally:
+            if pending_file and os.path.exists(pending_file):
+                try:
+                    os.unlink(pending_file)
+                except OSError as exc:
+                    logger.warning(f"清理临时会话文件失败: {str(exc)}")
+
+    async def _load_conversation(self, session_id: str, strict: bool = False) -> List[Dict]:
+        """追加时拒绝读取失败的历史，避免把损坏文件当作空会话覆盖。"""
         try:
             conversation_file = os.path.join(self.conversations_dir, f"{session_id}.json")
             if os.path.exists(conversation_file):
                 with open(conversation_file, 'r', encoding='utf-8') as f:
-                    return json.load(f)
+                    history = json.load(f)
+                if not isinstance(history, list):
+                    raise ValueError("会话文件格式无效")
+                return history
             return []
-            
-        except Exception as e:
-            logger.error(f"加载对话失败: {str(e)}")
+        except Exception as exc:
+            logger.error(f"加载对话失败: {str(exc)}")
+            if strict:
+                raise
             return []
-    
+
     async def _update_session_index(self, session_id: str, user_id: Optional[str] = None):
         """更新会话索引"""
         try:
