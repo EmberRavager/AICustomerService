@@ -1,4 +1,5 @@
 """The actual merchant/visitor API flow with file-backed sessions and fake model."""
+import json
 from fastapi.testclient import TestClient
 import pytest
 
@@ -20,8 +21,15 @@ def api(tmp_path, monkeypatch):
         model = "fake-test-only"
         def chat_completion(self, messages, **kwargs):
             calls.append(messages)
-            assert "48小时内发货" in messages[0]["content"]
-            return "48小时内发货。"
+            # Selector emits a decision, never customer-facing prose.
+            payload = json.loads(messages[-1]["content"])
+            query = payload["query"]
+            candidates = payload["candidates"]
+            if query == "什么时候能发出？":
+                return json.dumps({"decision":"match","faq_id": candidates[0]["id"]})
+            if query == "什么时候发货以及可以退款吗？":
+                return json.dumps({"decision":"ambiguous","faq_id":None})
+            return json.dumps({"decision":"no_match","faq_id":None})
 
     monkeypatch.setattr(ChatService, "_get_model_adapter", lambda *args: Model())
     with TestClient(app) as client:
@@ -41,7 +49,7 @@ def setup_shop(client, admin, name="蓝鲸小店", publish=True):
     shop = data(client.post("/api/merchant/shops", headers=admin, json={"name": name}))
     url = f"/api/merchant/shops/{shop['id']}"
     data(client.put(url + "/faqs", headers=admin, json={"faqs":[
-        {"question":"多久发货？", "answer":"48小时内发货。"}
+        {"id":"shipping", "question":"多久发货？", "answer":"48小时内发货。"}
     ]}))
     if publish:
         shop = data(client.post(url+"/publish", headers=admin, json={"published":True}))
@@ -63,7 +71,7 @@ def test_merchant_can_prepare_preview_and_publish(api):
     assert client.post(public+"/sessions").status_code == 404
     assert data(client.get(url, headers=admin))["faqs"][0]["answer"] == "48小时内发货。"
     assert data(client.post(url+"/preview", headers=admin, json={"message":"多久发货？"}))["message"] == "48小时内发货。"
-    assert len(calls) == 1
+    assert not calls  # exact merchant-approved reply requires no model
     assert data(client.get(url+"/inbox", headers=admin)) == []
     published = data(client.post(url+"/publish", headers=admin, json={"published":True}))
     assert published["published"] is True
@@ -78,7 +86,7 @@ def test_customer_handoff_and_persisted_merchant_reply(api):
     assert data(client.post(visit+"/chat", headers=auth, json={"message":"多久发货？"}))["message"] == "48小时内发货。"
     missing = data(client.post(visit+"/chat", headers=auth, json={"message":"能否寄到月球"}))
     assert "人工" in missing["message"]
-    assert len(calls) == 1  # no unsupported model answer to missing facts
+    assert len(calls) == 1  # selector only; it can never generate a business answer
     inbox = data(client.get(url+"/inbox", headers=admin))
     assert len(inbox) == 1 and inbox[0]["manual_mode"] is True
     session_id = inbox[0]["id"]
@@ -183,7 +191,7 @@ def test_public_shop_bounded_request_rate(api, monkeypatch):
     assert client.post(public+"/sessions").status_code == 429
     assert data(client.post(visit+"/chat", headers=auth, json={"message":"多久发货？"}))["message"] == "48小时内发货。"
     assert client.post(visit+"/chat", headers=auth, json={"message":"多久发货？"}).status_code == 429
-    assert len(calls) == 1
+    assert not calls
 
 
 def test_revoked_session_is_visible_as_closed_but_cannot_receive_replies(api):
@@ -199,3 +207,133 @@ def test_revoked_session_is_visible_as_closed_but_cannot_receive_replies(api):
                        json={"message":"closed"}).status_code == 409
     assert client.post(url+"/inbox/"+session_id+"/takeover", headers=admin,
                        json={"enabled":True}).status_code == 409
+
+
+def test_paraphrase_in_preview_and_public_returns_only_approved_answer(api):
+    client, admin, calls = api
+    _, url, public = setup_shop(client, admin)
+    preview = data(client.post(url+"/preview", headers=admin, json={"message":"什么时候能发出？"}))
+    visit, auth = create_visitor(client, public)
+    result = data(client.post(visit+"/chat", headers=auth, json={"message":"什么时候能发出？"}))
+    assert preview["message"] == result["message"] == "48小时内发货。"
+    assert len(calls) == 2
+    assert all("48小时内发货" in call[-1]["content"] for call in calls)
+    assert data(client.get(visit+"/history", headers=auth))["manual_mode"] is False
+
+
+@pytest.mark.parametrize("raw", [
+    '{"decision":"match","faq_id":"fabricated"}',
+    '{"decision":"match","faq_id":["shipping","b"]}',
+    '{"decision":"match","faq_id":"shipping","answer":"made up"}',
+    '{"decision":"no_match","decision":"match","faq_id":"shipping"}',
+    '{"decision":"ambiguous","faq_id":null}',
+    '{"decision":"no_match","faq_id":null}',
+    '发货需要48小时',
+])
+def test_invalid_or_ambiguous_selector_is_handed_off(api, monkeypatch, raw):
+    client, admin, _ = api
+    _, url, public = setup_shop(client, admin)
+    seen = []
+    class Model:
+        model = "invalid-test-model"
+        def chat_completion(self, messages, **kwargs):
+            seen.append(messages)
+            return raw
+    monkeypatch.setattr(ChatService, "_get_model_adapter", lambda *args: Model())
+    visit, auth = create_visitor(client, public)
+    response = data(client.post(visit+"/chat", headers=auth, json={"message":"什么时候能发出？"}))
+    assert "人工" in response["message"]
+    assert len(seen) == 1
+    history = data(client.get(visit+"/history", headers=auth))
+    assert history["history"][-1]["content"] == response["message"]
+    assert history["manual_mode"] is True
+
+
+def test_multi_intent_selector_is_not_an_answer(api):
+    client, admin, calls = api
+    _, url, public = setup_shop(client, admin)
+    visit, auth = create_visitor(client, public)
+    response = data(client.post(visit+"/chat", headers=auth, json={"message":"什么时候发货以及可以退款吗？"}))
+    assert "人工" in response["message"] and len(calls) == 1
+    assert data(client.get(visit+"/history", headers=auth))["manual_mode"] is True
+
+
+def test_no_model_key_does_not_break_exact_and_nonexact_hands_off(api, monkeypatch):
+    client, admin, _ = api
+    _, url, public = setup_shop(client, admin)
+    def unavailable(*args):
+        raise ValueError("no model configuration")
+    monkeypatch.setattr(ChatService, "_get_model_adapter", unavailable)
+    visit, auth = create_visitor(client, public)
+    exact = data(client.post(visit+"/chat", headers=auth, json={"message":"多久发货"}))
+    assert exact["message"] == "48小时内发货。"
+    assert data(client.get(visit+"/history", headers=auth))["manual_mode"] is False
+    nonexact = data(client.post(visit+"/chat", headers=auth, json={"message":"什么时候能发出？"}))
+    assert "人工" in nonexact["message"]
+    assert data(client.get(visit+"/history", headers=auth))["manual_mode"] is True
+    assert "人工" in data(client.post(url+"/preview", headers=admin, json={"message":"什么时候能发出？"}))["message"]
+
+
+def test_selector_timeout_hands_off_without_retries(api, monkeypatch):
+    import time
+    client, admin, _ = api
+    _, url, public = setup_shop(client, admin)
+    invocations = []
+    class Slow:
+        model = "slow-test-model"
+        def chat_completion(self, messages, **kwargs):
+            invocations.append(True)
+            time.sleep(0.1)
+            return '{"decision":"match","faq_id":"shipping"}'
+    monkeypatch.setattr(ChatService, "_get_model_adapter", lambda *args: Slow())
+    monkeypatch.setattr(get_settings(), "merchant_faq_timeout_seconds", 0.01)
+    visit, auth = create_visitor(client, public)
+    response = data(client.post(visit+"/chat", headers=auth, json={"message":"什么时候能发出？"}))
+    assert "人工" in response["message"]
+    assert len(invocations) == 1
+    assert data(client.get(visit+"/history", headers=auth))["manual_mode"] is True
+
+
+def test_semantic_preview_reads_draft_while_public_reads_published_snapshot(api):
+    client, admin, calls = api
+    _, url, public = setup_shop(client, admin)
+    data(client.put(url+"/faqs", headers=admin, json={"faqs":[
+        {"id":"shipping","question":"多久发货？", "answer":"24小时内发货。"}
+    ]}))
+    visit, auth = create_visitor(client, public)
+    preview = data(client.post(url+"/preview", headers=admin, json={"message":"什么时候能发出？"}))
+    live = data(client.post(visit+"/chat", headers=auth, json={"message":"什么时候能发出？"}))
+    assert preview["message"] == "24小时内发货。"
+    assert live["message"] == "48小时内发货。"
+    data(client.post(url+"/publish", headers=admin, json={"published":True}))
+    live = data(client.post(visit+"/chat", headers=auth, json={"message":"什么时候能发出？"}))
+    assert live["message"] == "24小时内发货。"
+    assert len(calls) == 3
+
+
+def test_candidate_inputs_are_bounded_and_unoffered_existing_ids_are_rejected(api, monkeypatch):
+    client, admin, _ = api
+    _, url, public = setup_shop(client, admin)
+    all_faqs = [
+        {"id":f"faq-{i}", "question":f"测试问题{i}", "answer":"完整答案" + "甲"*1995}
+        for i in range(30)
+    ]
+    data(client.put(url+"/faqs", headers=admin, json={"faqs":all_faqs}))
+    data(client.post(url+"/publish", headers=admin, json={"published":True}))
+    observed = []
+    class Model:
+        model = "bounded-test-model"
+        def chat_completion(self, messages, **kwargs):
+            candidates = json.loads(messages[-1]["content"])["candidates"]
+            observed.append(candidates)
+            offered = {candidate["id"] for candidate in candidates}
+            omitted = next(faq["id"] for faq in all_faqs if faq["id"] not in offered)
+            return json.dumps({"decision":"match","faq_id":omitted})
+    monkeypatch.setattr(ChatService, "_get_model_adapter", lambda *args: Model())
+    visit, auth = create_visitor(client, public)
+    result = data(client.post(visit+"/chat", headers=auth, json={"message":"另一个问法"}))
+    assert "人工" in result["message"]
+    assert len(observed) == 1
+    assert 1 <= len(observed[0]) <= 24
+    assert sum(len(json.dumps(item, ensure_ascii=False)) for item in observed[0]) <= 24000
+    assert all(item["answer"] == next(faq["answer"] for faq in all_faqs if faq["id"] == item["id"]) for item in observed[0])

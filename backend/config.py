@@ -85,6 +85,7 @@ class Settings(BaseSettings):
     public_session_rate_per_minute: int = Field(30, ge=1)
     public_chat_rate_per_minute: int = Field(60, ge=1)
     public_session_ttl_days: int = Field(30, ge=1)
+    merchant_faq_timeout_seconds: float = Field(15.0, gt=0)
 
     
     # 通用模型配置
